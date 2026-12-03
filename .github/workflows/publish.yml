@@ -1,0 +1,52 @@
+name: Publish UW Nursing planner
+on:
+  push:
+    branches: [main]
+    paths: ['dist/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: uw-nursing-publish
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out planner source
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          path: source
+
+      - name: Check publishing credential
+        env:
+          PAGES_PUBLISH_TOKEN: ${{ secrets.PAGES_PUBLISH_TOKEN }}
+        run: |
+          if [[ -z "$PAGES_PUBLISH_TOKEN" ]]; then
+            echo "::error::Add the PAGES_PUBLISH_TOKEN repository secret before publishing."
+            exit 1
+          fi
+
+      - name: Check out website repository
+        uses: actions/checkout@v4
+        with:
+          repository: SophsWorld09/uw_nursing_website
+          ref: main
+          token: ${{ secrets.PAGES_PUBLISH_TOKEN }}
+          path: website
+
+      - name: Publish website files
+        run: |
+          test -s source/dist/index.html
+          rsync -a --delete --exclude='/.git/' --exclude='/.github/' --exclude='/CNAME' --exclude='/.nojekyll' source/dist/ website/
+          touch website/.nojekyll
+          git -C website add -A
+          if git -C website diff --cached --quiet; then
+            exit 0
+          fi
+          git -C website -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m "Publish planner from ${GITHUB_SHA}"
+          git -C website push origin HEAD:main
